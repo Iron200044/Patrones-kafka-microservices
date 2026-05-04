@@ -1,0 +1,216 @@
+version: '3.8'
+
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+    networks:
+      - kafka-net
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: kafka
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    networks:
+      - kafka-net
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: kafka-ui
+    depends_on:
+      - kafka
+    ports:
+      - "8090:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+    networks:
+      - kafka-net
+
+  db-comercial:
+    image: postgres:15-alpine
+    container_name: db-comercial
+    environment:
+      POSTGRES_DB: comercial_db
+      POSTGRES_USER: comercial_user
+      POSTGRES_PASSWORD: comercial_pass
+    ports:
+      - "5432:5432"
+    volumes:
+      - db-comercial-data:/var/lib/postgresql/data
+      - ./init-db/comercial.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - kafka-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U comercial_user -d comercial_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  db-logistica:
+    image: postgres:15-alpine
+    container_name: db-logistica
+    environment:
+      POSTGRES_DB: logistica_db
+      POSTGRES_USER: logistica_user
+      POSTGRES_PASSWORD: logistica_pass
+    ports:
+      - "5433:5432"
+    volumes:
+      - db-logistica-data:/var/lib/postgresql/data
+      - ./init-db/logistica.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - kafka-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U logistica_user -d logistica_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  ordering:
+    build:
+      context: .
+      dockerfile: ordering/Dockerfile
+    container_name: ordering-service
+    ports:
+      - "3001:3001"
+    environment:
+      PORT: 3001
+      KAFKA_BROKERS: kafka:29092
+      DB_HOST: db-comercial
+      DB_PORT: 5432
+      DB_NAME: comercial_db
+      DB_USER: comercial_user
+      DB_PASS: comercial_pass
+    depends_on:
+      db-comercial:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - kafka-net
+    restart: on-failure
+
+  billing:
+    build:
+      context: .
+      dockerfile: billing/Dockerfile
+    container_name: billing-service
+    ports:
+      - "3002:3002"
+    environment:
+      PORT: 3002
+      KAFKA_BROKERS: kafka:29092
+      DB_HOST: db-comercial
+      DB_PORT: 5432
+      DB_NAME: comercial_db
+      DB_USER: comercial_user
+      DB_PASS: comercial_pass
+    depends_on:
+      db-comercial:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - kafka-net
+    restart: on-failure
+
+  inventory:
+    build:
+      context: .
+      dockerfile: inventory/Dockerfile
+    container_name: inventory-service
+    ports:
+      - "3003:3003"
+    environment:
+      PORT: 3003
+      KAFKA_BROKERS: kafka:29092
+      DB_HOST: db-logistica
+      DB_PORT: 5432
+      DB_NAME: logistica_db
+      DB_USER: logistica_user
+      DB_PASS: logistica_pass
+    depends_on:
+      db-logistica:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - kafka-net
+    restart: on-failure
+
+  shipping:
+    build:
+      context: .
+      dockerfile: shipping/Dockerfile
+    container_name: shipping-service
+    ports:
+      - "3004:3004"
+    environment:
+      PORT: 3004
+      KAFKA_BROKERS: kafka:29092
+      DB_HOST: db-logistica
+      DB_PORT: 5432
+      DB_NAME: logistica_db
+      DB_USER: logistica_user
+      DB_PASS: logistica_pass
+    depends_on:
+      db-logistica:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - kafka-net
+    restart: on-failure
+
+  notification:
+    build:
+      context: .
+      dockerfile: notification/Dockerfile
+    container_name: notification-service
+    ports:
+      - "3005:3005"
+    environment:
+      PORT: 3005
+      KAFKA_BROKERS: kafka:29092
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-your-email@gmail.com}
+      SMTP_PASS: ${SMTP_PASS:-your-app-password}
+      SMTP_FROM: ${SMTP_FROM:-noreply@kafka-shop.com}
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - kafka-net
+    restart: on-failure
+
+volumes:
+  db-comercial-data:
+  db-logistica-data:
+
+networks:
+  kafka-net:
+    driver: bridge

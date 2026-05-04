@@ -1,0 +1,158 @@
+{
+  "info": {
+    "name": "Kafka Microservices — Taller Patrones Arquitectónicos",
+    "description": "Colección completa para probar el sistema de 5 microservicios con Kafka",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "ordering_url",   "value": "http://localhost:3001" },
+    { "key": "billing_url",    "value": "http://localhost:3002" },
+    { "key": "inventory_url",  "value": "http://localhost:3003" },
+    { "key": "shipping_url",   "value": "http://localhost:3004" },
+    { "key": "notification_url","value": "http://localhost:3005" },
+    { "key": "orderId",        "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health Checks",
+      "item": [
+        {
+          "name": "Ordering — Health",
+          "request": { "method": "GET", "url": "{{ordering_url}}/health" }
+        },
+        {
+          "name": "Billing — Health",
+          "request": { "method": "GET", "url": "{{billing_url}}/health" }
+        },
+        {
+          "name": "Inventory — Health",
+          "request": { "method": "GET", "url": "{{inventory_url}}/health" }
+        },
+        {
+          "name": "Shipping — Health",
+          "request": { "method": "GET", "url": "{{shipping_url}}/health" }
+        },
+        {
+          "name": "Notification — Health",
+          "request": { "method": "GET", "url": "{{notification_url}}/health" }
+        }
+      ]
+    },
+    {
+      "name": "👥 Customers & Products",
+      "item": [
+        {
+          "name": "Get all customers",
+          "request": {
+            "method": "GET",
+            "url": "{{ordering_url}}/customers",
+            "description": "Returns seeded customers including Daniel's emails"
+          }
+        },
+        {
+          "name": "Get all products with stock",
+          "request": {
+            "method": "GET",
+            "url": "{{inventory_url}}/products",
+            "description": "Returns all products with available stock"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create Orders",
+      "item": [
+        {
+          "name": "Order — Daniel Unisabana (1 item)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var json = pm.response.json();",
+                  "if (json.order && json.order.id) {",
+                  "  pm.collectionVariables.set('orderId', json.order.id);",
+                  "  console.log('Order ID saved:', json.order.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{ordering_url}}/orders",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"a1b2c3d4-0005-0005-0005-000000000099\",\n  \"items\": [\n    {\n      \"productId\": \"b1c2d3e4-0001-0001-0001-000000000001\",\n      \"quantity\": 1,\n      \"unitPrice\": 2500000\n    }\n  ]\n}"
+            },
+            "description": "Creates order for Samuel (sacerogarcia@gmail.com) — Laptop Pro 15\""
+          }
+        },
+        {
+          "name": "✅ Order — Daniel Gmail (multiple items)",
+          "request": {
+            "method": "POST",
+            "url": "{{ordering_url}}/orders",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"a1b2c3d4-0002-0002-0002-000000000002\",\n  \"items\": [\n    {\n      \"productId\": \"b1c2d3e4-0002-0002-0002-000000000002\",\n      \"quantity\": 2,\n      \"unitPrice\": 85000\n    },\n    {\n      \"productId\": \"b1c2d3e4-0003-0003-0003-000000000003\",\n      \"quantity\": 1,\n      \"unitPrice\": 320000\n    }\n  ]\n}"
+            },
+            "description": "Creates order for Daniel (daniel.saavedra.fon@gmail.com) — Mouse x2 + Teclado"
+          }
+        },
+        {
+          "name": "✅ Order — Monitor 4K",
+          "request": {
+            "method": "POST",
+            "url": "{{ordering_url}}/orders",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"a1b2c3d4-0001-0001-0001-000000000001\",\n  \"items\": [\n    {\n      \"productId\": \"b1c2d3e4-0004-0004-0004-000000000004\",\n      \"quantity\": 1,\n      \"unitPrice\": 1800000\n    },\n    {\n      \"productId\": \"b1c2d3e4-0005-0005-0005-000000000005\",\n      \"quantity\": 1,\n      \"unitPrice\": 450000\n    }\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "❌ Order — Bad Request (no items)",
+          "request": {
+            "method": "POST",
+            "url": "{{ordering_url}}/orders",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"a1b2c3d4-0001-0001-0001-000000000001\",\n  \"items\": []\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "🔍 Query Status",
+      "item": [
+        {
+          "name": "Get Order by ID",
+          "request": {
+            "method": "GET",
+            "url": "{{ordering_url}}/orders/{{orderId}}"
+          }
+        },
+        {
+          "name": "Get Payment by Order ID",
+          "request": {
+            "method": "GET",
+            "url": "{{billing_url}}/payments/{{orderId}}"
+          }
+        },
+        {
+          "name": "Get Shipment by Order ID",
+          "request": {
+            "method": "GET",
+            "url": "{{shipping_url}}/shipments/{{orderId}}"
+          }
+        }
+      ]
+    }
+  ]
+}
